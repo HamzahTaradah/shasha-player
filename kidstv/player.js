@@ -16,7 +16,7 @@
 //              { kids: 1, ev: 'key', keyCode }                 a key that reached this page instead of the app
 (function () {
   'use strict';
-  var VERSION = 1;
+  var VERSION = 2;
   var parentWin = window.parent;
   var apiReady = false;
   var player = null;
@@ -53,11 +53,19 @@
   }
   function stopTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
 
+  // No captions, ever: YouTube may switch them on by itself (viewer's language, auto captions)
+  function noCaptions() {
+    if (!player) return;
+    try { player.unloadModule('captions'); } catch (e) {}
+    try { player.unloadModule('cc'); } catch (e2) {}
+    try { player.setOption('captions', 'track', {}); } catch (e3) {}
+  }
+
+  // Created as soon as the API is ready, without a video: the first episode starts faster
   function createPlayer(videoId, start) {
-    player = new YT.Player('yt-p', {
+    var opts = {
       width: '100%',
       height: '100%',
-      videoId: videoId,
       playerVars: {
         autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1,
         modestbranding: 1, cc_load_policy: 0, hl: 'ar', start: Math.floor(start || 0)
@@ -65,11 +73,14 @@
       events: {
         onReady: function () {
           playerReady = true;
-          try { player.playVideo(); } catch (e) {}
+          noCaptions();
+          if (videoId) { try { player.playVideo(); } catch (e) {} }
           if (pendingLoad) { var p = pendingLoad; pendingLoad = null; load(p.videoId, p.start); }
         },
+        onApiChange: noCaptions,
         onStateChange: function (e) {
           var s = STATES[String(e.data)] || String(e.data);
+          if (s === 'playing' || s === 'buffering') noCaptions();
           var i = info();
           if (s === 'playing') startTick(); else stopTick();
           send({ ev: 'state', state: s, videoId: i.videoId, title: i.title, time: i.time, duration: i.duration });
@@ -79,7 +90,9 @@
           send({ ev: 'error', code: e.data, videoId: curId });
         }
       }
-    });
+    };
+    if (videoId) opts.videoId = videoId;
+    player = new YT.Player('yt-p', opts);
   }
 
   function load(videoId, start) {
@@ -172,6 +185,7 @@
 
   window.onYouTubeIframeAPIReady = function () {
     apiReady = true;
+    if (!player) createPlayer(null, 0);
     send({ ev: 'ready' });
     var w = waiting; waiting = [];
     for (var i = 0; i < w.length; i++) run(w[i]);
