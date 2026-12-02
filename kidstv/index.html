@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1.0, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>KidsTV player</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  #yt, #yt-p { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+  /* Nothing inside the YouTube frame can be clicked: no links out of the app */
+  #shield { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; }
+  #lister { position: absolute; left: -4000px; top: 0; width: 480px; height: 270px; overflow: hidden; }
+</style>
+</head>
+<body>
+<!-- The page the KidsTV app embeds. YouTube refuses to play inside a packaged TV app (no Referer
+     from file://: "Error 153"), so this page has to be served over https. Host it anywhere static:
+     see KidsTV/README.md. -->
+<div id="yt"><div id="yt-p"></div></div>
+<div id="shield"></div>
+<div id="lister"></div>
+<script src="player.js"></script>
+</body>
+</html>
