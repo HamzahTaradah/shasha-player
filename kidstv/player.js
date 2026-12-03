@@ -17,12 +17,13 @@
 //              { kids: 1, ev: 'key', keyCode }                 a key that reached this page instead of the app
 (function () {
   'use strict';
-  var VERSION = 3;
+  var VERSION = 4;
   var parentWin = window.parent;
   var apiReady = false;
   var player = null;
   var playerReady = false;
   var liveMode = false; // the player was created on a channel's live broadcast
+  var stopWhenReady = false; // "stop" came before the player was ready
   var pendingLoad = null;
   var curId = null;
   var tickTimer = null;
@@ -76,6 +77,7 @@
         onReady: function () {
           playerReady = true;
           noCaptions();
+          if (stopWhenReady) { stopWhenReady = false; pendingLoad = null; try { player.stopVideo(); } catch (e0) {} return; }
           if (videoId) { try { player.playVideo(); } catch (e) {} }
           if (pendingLoad) { var p = pendingLoad; pendingLoad = null; load(p.videoId, p.start); }
         },
@@ -110,6 +112,7 @@
     if (!/^UC[\w-]{22}$/.test(String(channel || ''))) { send({ ev: 'error', code: 2, videoId: null }); return; }
     resetPlayer();
     curId = null;
+    stopWhenReady = false;
     liveMode = true;
     createPlayer('live_stream', 0, { channel: channel });
   }
@@ -117,6 +120,7 @@
   function load(videoId, start) {
     if (!/^[\w-]{11}$/.test(String(videoId || ''))) { send({ ev: 'error', code: 2, videoId: videoId }); return; }
     curId = videoId;
+    stopWhenReady = false;
     if (liveMode) { resetPlayer(); liveMode = false; }
     if (!player) { createPlayer(videoId, start); return; }
     if (!playerReady) { pendingLoad = { videoId: videoId, start: start }; return; }
@@ -177,6 +181,11 @@
       listQueue.push({ list: m.list, req: m.req });
       nextList();
       return;
+    }
+    if (c === 'stop') {
+      stopTick(); curId = null; pendingLoad = null;
+      if (liveMode) { resetPlayer(); liveMode = false; createPlayer(null, 0); return; } // no broadcast left running
+      if (player && !playerReady) { stopWhenReady = true; return; }
     }
     if (!player || !playerReady) return;
     try {
