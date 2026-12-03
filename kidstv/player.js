@@ -5,6 +5,7 @@
 //              { kids: 1, cmd: 'play' | 'pause' | 'toggle' | 'stop' }
 //              { kids: 1, cmd: 'seek', delta }                 relative seek in seconds
 //              { kids: 1, cmd: 'list', list, req }             video ids of a playlist
+//              { kids: 1, cmd: 'live', channel }               a channel's live broadcast (UC…)
 //              { kids: 1, cmd: 'ping' }
 // page -> app  { kids: 1, ev: 'hello', version }               page loaded (also the answer to ping)
 //              { kids: 1, ev: 'ready' }                        YouTube API loaded
@@ -16,11 +17,12 @@
 //              { kids: 1, ev: 'key', keyCode }                 a key that reached this page instead of the app
 (function () {
   'use strict';
-  var VERSION = 2;
+  var VERSION = 3;
   var parentWin = window.parent;
   var apiReady = false;
   var player = null;
   var playerReady = false;
+  var liveMode = false; // the player was created on a channel's live broadcast
   var pendingLoad = null;
   var curId = null;
   var tickTimer = null;
@@ -62,7 +64,7 @@
   }
 
   // Created as soon as the API is ready, without a video: the first episode starts faster
-  function createPlayer(videoId, start) {
+  function createPlayer(videoId, start, extraVars) {
     var opts = {
       width: '100%',
       height: '100%',
@@ -92,12 +94,30 @@
       }
     };
     if (videoId) opts.videoId = videoId;
+    for (var k in extraVars || {}) if (extraVars.hasOwnProperty(k)) opts.playerVars[k] = extraVars[k];
     player = new YT.Player('yt-p', opts);
+  }
+
+  // a live broadcast is embedded as "live_stream" of a channel: the player is created anew for it,
+  // and anew again for the next ordinary video
+  function resetPlayer() {
+    stopTick();
+    try { if (player) player.destroy(); } catch (e) {}
+    player = null; playerReady = false; pendingLoad = null;
+    document.getElementById('yt').innerHTML = '<div id="yt-p"></div>';
+  }
+  function live(channel) {
+    if (!/^UC[\w-]{22}$/.test(String(channel || ''))) { send({ ev: 'error', code: 2, videoId: null }); return; }
+    resetPlayer();
+    curId = null;
+    liveMode = true;
+    createPlayer('live_stream', 0, { channel: channel });
   }
 
   function load(videoId, start) {
     if (!/^[\w-]{11}$/.test(String(videoId || ''))) { send({ ev: 'error', code: 2, videoId: videoId }); return; }
     curId = videoId;
+    if (liveMode) { resetPlayer(); liveMode = false; }
     if (!player) { createPlayer(videoId, start); return; }
     if (!playerReady) { pendingLoad = { videoId: videoId, start: start }; return; }
     try { player.loadVideoById({ videoId: videoId, startSeconds: Math.floor(start || 0) }); } catch (e) {}
@@ -149,8 +169,9 @@
   function run(m) {
     var c = m.cmd;
     if (c === 'ping') { send({ ev: 'hello', version: VERSION }); if (apiReady) send({ ev: 'ready' }); return; }
-    if (!apiReady && (c === 'load' || c === 'list')) { waiting.push(m); return; }
+    if (!apiReady && (c === 'load' || c === 'list' || c === 'live')) { waiting.push(m); return; }
     if (c === 'load') { load(m.videoId, m.start); return; }
+    if (c === 'live') { live(m.channel); return; }
     if (c === 'list') {
       if (!/^[\w-]{10,64}$/.test(String(m.list || ''))) { send({ ev: 'list', req: m.req, list: m.list, error: 'bad id' }); return; }
       listQueue.push({ list: m.list, req: m.req });
@@ -162,7 +183,7 @@
       if (c === 'play') player.playVideo();
       else if (c === 'pause') player.pauseVideo();
       else if (c === 'toggle') { if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
-      else if (c === 'stop') { stopTick(); player.stopVideo(); curId = null; }
+      else if (c === 'stop') { stopTick(); player.stopVideo(); curId = null; if (liveMode) { resetPlayer(); liveMode = false; createPlayer(null, 0); } }
       else if (c === 'seek') {
         var t = num(player.getCurrentTime()) + num(m.delta);
         player.seekTo(Math.max(0, t), true);
